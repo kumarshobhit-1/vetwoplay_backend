@@ -17,6 +17,12 @@ const uploadOnCloudinary = async (localFilePath) => {
         })
         //file has been uploaded successfully then remove from local 
         fs.unlinkSync(localFilePath)
+        
+        // Override url with secure_url to prevent Mixed Content warnings
+        if (response && response.secure_url) {
+            response.url = response.secure_url;
+        }
+        
         return response;
     } catch (error) {
         console.error("Cloudinary Upload Error:", error.message || error);
