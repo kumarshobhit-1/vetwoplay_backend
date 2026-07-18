@@ -6,7 +6,7 @@ const app = express()
 
 const envOrigins = (process.env.CORS_ORIGIN || "")
     .split(",")
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/$/, ""))
     .filter(Boolean)
 
 const allowedOrigins = new Set([
