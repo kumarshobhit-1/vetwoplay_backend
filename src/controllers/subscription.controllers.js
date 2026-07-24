@@ -8,13 +8,21 @@ import {asyncHandler} from "../utils/asyncHandler.js"
 
 const toggleSubscription = asyncHandler(async (req, res) => {
     const {channelId} = req.params
-    // TODO: toggle subscription
     if (!channelId || !isValidObjectId(channelId)) {
         throw new ApiError(400, "Bad Request!")
     }
 
     if (channelId === req.user._id.toString()) {
         throw new ApiError(400, "You cannot subscribe to your own channel!")
+    }
+
+    const targetUser = await User.findById(channelId);
+    if (!targetUser) {
+        throw new ApiError(404, "Target user not found!");
+    }
+
+    if (!targetUser.hasChannel) {
+        throw new ApiError(400, "This user profile does not have an active creator channel!");
     }
 
     const existingSubscription = await Subscription.findOne({

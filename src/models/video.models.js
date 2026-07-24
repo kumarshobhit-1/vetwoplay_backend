@@ -46,6 +46,11 @@ const videoSchema = new mongoose.Schema({
     thumbnailPublicId: {
         type: String,
         required: true
+    },
+    category: {
+        type: String,
+        enum: ["All", "Coding", "Gaming", "Music", "React", "Tech", "Vlogs"],
+        default: "All"
     }
 
 },{timestamps : true})

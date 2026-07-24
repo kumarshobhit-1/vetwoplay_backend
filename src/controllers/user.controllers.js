@@ -7,6 +7,7 @@ import { uploadOnCloudinary } from "../utils/cloudinary.js";
 import { ApiResponse } from "../utils/apiResponse.js";
 import jwt from "jsonwebtoken";
 import { Subscription } from "../models/subscription.models.js";
+import { Tweet } from "../models/tweet.models.js";
 import mongoose from "mongoose";
 
 const generateAccessAndRefereshTokens = async(userId) =>{
@@ -81,35 +82,38 @@ const resgisterUser = asyncHandler(async (req, res) => {
         }
     }
 
-    // check for images, check for avater --------------------------------
-    // const avatarLocalPath = req.files?.avatar[0]?.path;
-
+    // Check for uploaded files (avatar & coverImage optional)
     const avatarLocalPath = req.files && Array.isArray(req.files.avatar) && req.files.avatar.length > 0 ? req.files.avatar[0].path : null;
-    // const coverImageLocalPath = req.files?.coverImage[0]?.path;
 
     let coverImageLocalPath;
     if (req.files && Array.isArray(req.files.coverImage) && req.files.coverImage.length > 0) {
-        coverImageLocalPath = req.files.coverImage[0].path
+        coverImageLocalPath = req.files.coverImage[0].path;
     }
-    if(!avatarLocalPath){
-        throw new ApiError(400, "Avatar file is required!")
-    }
-    // upload them to cloudinary, avatar ---------------------------------
-    const avatar = await uploadOnCloudinary(avatarLocalPath)
-    const coverImage = await uploadOnCloudinary(coverImageLocalPath)
 
-    if(!avatar) {
-        throw new ApiError(400, "Avatar file is required!")
+    // Upload files to Cloudinary if provided
+    let avatarUrl = "";
+    if (avatarLocalPath) {
+        const uploadedAvatar = await uploadOnCloudinary(avatarLocalPath);
+        if (uploadedAvatar?.url) {
+            avatarUrl = uploadedAvatar.url;
+        }
     }
+
+    // If no custom avatar uploaded, generate default initial avatar with brand background
+    if (!avatarUrl) {
+        avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName.trim())}&background=7b2cbf&color=fff`;
+    }
+
+    const coverImage = await uploadOnCloudinary(coverImageLocalPath);
 
     // create user object - create entry in db ----------------------------
     const user = await User.create({
-        fullName,
-        avatar: avatar.url,
+        fullName: fullName.trim(),
+        avatar: avatarUrl,
         coverImage: coverImage?.url || "",
-        email,
-        password,
-        username: username.toLowerCase()
+        email: email.trim().toLowerCase(),
+        password: password.trim(),
+        username: username.trim().toLowerCase()
     })
 
     // remove password and refresh token field from response ---------------
@@ -135,15 +139,21 @@ const loginUser = asyncHandler(async (req, res) => {
 
     // username or email ----------------------------------------------------
     if(!username && !email) {
-        throw new ApiError(400, "usename or email id required");
+        throw new ApiError(400, "Username or email is required");
     }
 
-    // find the user --------------------------------------------------------
+    const searchStr = (email || username || "").trim().toLowerCase();
+
+    // find the user (case-insensitive for both email & username) ------------
     const user = await User.findOne({
-        $or: [{username}, {email}]
-    })
+        $or: [
+            { email: { $regex: new RegExp(`^${searchStr.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}$`, "i") } },
+            { username: { $regex: new RegExp(`^${searchStr.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}$`, "i") } }
+        ]
+    });
+
     if(!user) {
-        throw new ApiError(404, "User does not exist!")
+        throw new ApiError(404, "User does not exist!");
     }
     // password check --------------------------------------------------------
     const isPasswordValid = await user.isPasswordCorrect(password)
@@ -407,6 +417,7 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
                 isSubscribed : 1,
                 subscribersCount : 1,
                 channelsSubscribedToCount : 1,
+                hasChannel : 1,
             }
         }
     ])
@@ -477,8 +488,9 @@ const getSearchSuggestions = asyncHandler(async (req, res) => {
 
     const searchTerm = query.trim();
 
-    // 1. Search matching users (limit to 5)
+    // 1. Search matching users with active channels (limit to 5)
     const users = await User.find({
+        hasChannel: true,
         $or: [
             { username: { $regex: searchTerm, $options: "i" } },
             { fullName: { $regex: searchTerm, $options: "i" } }
@@ -527,6 +539,97 @@ const getSearchSuggestions = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, { users, videos, playlists }, "Suggestions fetched successfully!"));
 })
 
+const createChannel = asyncHandler(async (req, res) => {
+    const { fullName, username } = req.body;
+    const user = await User.findById(req.user._id);
+
+    if (!user) {
+        throw new ApiError(404, "User not found");
+    }
+
+    if (username && username.toLowerCase() !== user.username) {
+        const existingUser = await User.findOne({ username: username.toLowerCase() });
+        if (existingUser) {
+            // Generate username suggestions
+            const suggestions = [];
+            const suffixes = ["123", "_dev", "99", "_official", "creator", "_play"];
+            
+            for (const suffix of suffixes) {
+                const candidate = `${username.trim().toLowerCase()}${suffix}`;
+                const exists = await User.findOne({ username: candidate });
+                if (!exists) {
+                    suggestions.push(candidate);
+                }
+                if (suggestions.length >= 3) break;
+            }
+
+            if (suggestions.length === 0) {
+                suggestions.push(`${username.trim().toLowerCase()}123`);
+                suggestions.push(`${username.trim().toLowerCase()}_dev`);
+            }
+
+            throw new ApiError(400, "Username is already taken", suggestions);
+        }
+        user.username = username.toLowerCase();
+    }
+
+    if (fullName) {
+        user.fullName = fullName;
+    }
+
+    user.hasChannel = true;
+    await user.save();
+
+    return res
+    .status(200)
+    .json(new ApiResponse(200, user, "Channel created successfully!"));
+})
+
+const deleteChannel = asyncHandler(async (req, res) => {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+        throw new ApiError(404, "User not found");
+    }
+
+    user.hasChannel = false;
+    await user.save();
+
+    // Delete all videos owned by this user
+    await Video.deleteMany({ owner: user._id });
+
+    // Delete all tweets posted by this user
+    await Tweet.deleteMany({ owner: user._id });
+
+    // Delete all playlists owned by this user
+    await Playlist.deleteMany({ owner: user._id });
+
+    // Remove subscriptions relating to this user
+    await Subscription.deleteMany({
+        $or: [
+            { channel: user._id },
+            { subscriber: user._id }
+        ]
+    });
+
+    return res
+    .status(200)
+    .json(new ApiResponse(200, user, "Channel deleted successfully!"));
+})
+
+const checkEmailExists = asyncHandler(async (req, res) => {
+    const { email } = req.query;
+    if (!email || !email.trim()) {
+        throw new ApiError(400, "Email parameter is required");
+    }
+
+    const existedUser = await User.findOne({ email: email.trim().toLowerCase() });
+    if (existedUser) {
+        return res.status(200).json(new ApiResponse(200, { exists: true }, "Email is already registered"));
+    }
+
+    return res.status(200).json(new ApiResponse(200, { exists: false }, "Email is available"));
+});
+
 export {
     resgisterUser,
     loginUser,
@@ -539,5 +642,8 @@ export {
     updateUserCoverImage,
     getUserChannelProfile,
     getWatchHistory,
-    getSearchSuggestions
+    getSearchSuggestions,
+    createChannel,
+    deleteChannel,
+    checkEmailExists
 }

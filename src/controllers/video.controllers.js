@@ -2,6 +2,8 @@ import mongoose, {isValidObjectId} from "mongoose"
 import {Video} from "../models/video.models.js"
 import {User} from "../models/user.models.js"
 import { Like } from "../models/like.models.js"
+import { Comment } from "../models/comment.models.js"
+import { Playlist } from "../models/playlist.models.js"
 import { Subscription } from "../models/subscription.models.js"
 import {ApiError} from "../utils/apiError.js"
 import {ApiResponse} from "../utils/apiResponse.js"
@@ -12,7 +14,7 @@ import { v2 as cloudinary } from "cloudinary";
 
 
 const getAllVideos = asyncHandler(async (req, res) => {
-    let { page = 1, limit = 10, query, sortBy, sortType, userId } = req.query;
+    let { page = 1, limit = 10, query, sortBy, sortType, userId, category } = req.query;
     //TODO: get all videos based on query, sort, pagination
     const MAX_LIMIT = 50;
 
@@ -34,6 +36,10 @@ const getAllVideos = asyncHandler(async (req, res) => {
         ];
     }
 
+    // Filter by category if provided and not "All"
+    if (category && category !== "All") {
+        filter.category = category;
+    }
     if (userId) {
         if (!isValidObjectId(userId)) {
             throw new ApiError(400, "Invalid userId");
@@ -76,7 +82,7 @@ const getAllVideos = asyncHandler(async (req, res) => {
 
 
 const publishAVideo = asyncHandler(async (req, res) => {
-    const { title, description} = req.body;
+    const { title, description, category } = req.body;
     // TODO: get video, upload to cloudinary, create video
     
     if (!title){
@@ -117,7 +123,8 @@ const publishAVideo = asyncHandler(async (req, res) => {
             duration,
             owner : req.user._id,
             videoPublicId : publicId,
-            thumbnailPublicId : publicId
+            thumbnailPublicId : publicId,
+            category: category || "All"
         })
     } catch (error) {
         deleteFromCloudinary(publicId)
@@ -319,6 +326,14 @@ const deleteVideo = asyncHandler(async (req, res) => {
         throw new ApiError(500, "Failed to delete media from Cloudinary");
     }
 
+
+    // Cascade cleanup video references across other database collections
+    await Promise.all([
+        Like.deleteMany({ video: videoId }),
+        Comment.deleteMany({ video: videoId }),
+        Playlist.updateMany({ videos: videoId }, { $pull: { videos: videoId } }),
+        User.updateMany({ watchHistory: videoId }, { $pull: { watchHistory: videoId } })
+    ]);
 
     await Video.findByIdAndDelete(videoId);
 

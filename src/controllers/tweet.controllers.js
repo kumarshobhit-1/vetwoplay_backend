@@ -2,6 +2,7 @@ import mongoose, { isValidObjectId } from "mongoose"
 import {Tweet} from "../models/tweet.models.js"
 import {User} from "../models/user.models.js"
 import { Like } from "../models/like.models.js"
+import { Bookmark } from "../models/bookmark.models.js"
 import { ApiError } from "../utils/apiError.js"
 import {ApiResponse} from "../utils/apiResponse.js"
 import {asyncHandler} from "../utils/asyncHandler.js"
@@ -58,15 +59,17 @@ const getUserTweets = asyncHandler(async (req, res) => {
 
     const tweetsWithMeta = await Promise.all(
         tweets.map(async (tweet) => {
-            const [likesCount, isLiked] = await Promise.all([
+            const [likesCount, isLiked, isBookmarked] = await Promise.all([
                 Like.countDocuments({ tweet: tweet._id }),
                 req.user ? Like.exists({ tweet: tweet._id, likedBy: req.user._id }) : false,
+                req.user ? Bookmark.exists({ tweet: tweet._id, bookmarkedBy: req.user._id }) : false,
             ])
 
             return {
                 ...tweet.toObject(),
                 likesCount,
                 isLiked: Boolean(isLiked),
+                isBookmarked: Boolean(isBookmarked),
             }
         })
     )
@@ -140,6 +143,12 @@ const deleteTweet = asyncHandler(async (req, res) => {
         throw new ApiError(403, "Your are not the owner of this Tweet!")
     }
 
+    // Cascade cleanup tweet references across other database collections
+    await Promise.all([
+        Like.deleteMany({ tweet: tweetId }),
+        Bookmark.deleteMany({ tweet: tweetId })
+    ]);
+
     await Tweet.findByIdAndDelete(tweetId);
 
     return res
@@ -191,15 +200,17 @@ const getAllTweets = asyncHandler(async (req, res) => {
 
     const tweetsWithMeta = await Promise.all(
         tweets.map(async (tweet) => {
-            const [likesCount, isLiked] = await Promise.all([
+            const [likesCount, isLiked, isBookmarked] = await Promise.all([
                 Like.countDocuments({ tweet: tweet._id }),
                 req.user ? Like.exists({ tweet: tweet._id, likedBy: req.user._id }) : false,
+                req.user ? Bookmark.exists({ tweet: tweet._id, bookmarkedBy: req.user._id }) : false,
             ])
 
             return {
                 ...tweet.toObject(),
                 likesCount,
                 isLiked: Boolean(isLiked),
+                isBookmarked: Boolean(isBookmarked),
             }
         })
     )

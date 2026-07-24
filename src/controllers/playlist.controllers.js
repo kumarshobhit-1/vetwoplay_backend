@@ -30,12 +30,12 @@ const withPlaylistMeta = (playlistDoc) => {
 const createPlaylist = asyncHandler(async (req, res) => {
     const {name, description} = req.body
     //TODO: create playlist
-    if (!name?.trim() || !description?.trim()) {
-        throw new ApiError(400, "Name and description are required!")
+    if (!name?.trim()) {
+        throw new ApiError(400, "Name is required!")
     }
 
     const trimmedName = name.trim();
-    const trimmedDescription = description.trim();
+    const trimmedDescription = description ? description.trim() : "";
 
     if (trimmedDescription.length > 500) {
         throw new ApiError(400, "Description must be less than 500 characters!")
@@ -101,7 +101,7 @@ const getPlaylistById = asyncHandler(async (req, res) => {
             path: "videos",
             match: { isPublished: true },
         })
-        .populate("owner", "username avatar");
+        .populate("owner", "username avatar hasChannel");
 
     // If the user has already viewed this playlist, return current document without increment.
     if (!playlistbyId) {
@@ -110,7 +110,7 @@ const getPlaylistById = asyncHandler(async (req, res) => {
                 path: "videos",
                 match: { isPublished: true },
             })
-            .populate("owner", "username avatar");
+            .populate("owner", "username avatar hasChannel");
     }
 
     if (!playlistbyId) {

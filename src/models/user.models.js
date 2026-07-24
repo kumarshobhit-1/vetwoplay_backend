@@ -25,8 +25,7 @@ const userSchema = new mongoose.Schema({
         index : true
     },
     avatar : {
-        type : String, //cloudinary url
-        required : true,
+        type : String, //cloudinary url or default fallback url
     },
     coverImage : {
         type : String, //cloudinary url
@@ -43,6 +42,10 @@ const userSchema = new mongoose.Schema({
     },
     refreshToken : {
         type : String
+    },
+    hasChannel : {
+        type : Boolean,
+        default : false
     }
 },{timestamps: true})
 

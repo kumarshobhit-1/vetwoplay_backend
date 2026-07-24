@@ -34,7 +34,7 @@ const getVideoComments = asyncHandler(async (req, res) => {
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
-        .populate("owner", "username avatar");
+        .populate("owner", "username avatar hasChannel");
 
     const commentsWithMeta = await Promise.all(
         comments.map(async (comment) => {

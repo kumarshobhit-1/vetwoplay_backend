@@ -47,6 +47,7 @@ import likeRouter from "./routes/like.routes.js";
 import dashboardRouter from "./routes/dashboard.routes.js";
 import commentRouter from "./routes/comment.routes.js";
 import contactRouter from "./routes/contact.routes.js";
+import bookmarkRouter from "./routes/bookmark.routes.js";
 
 
 //routes declaration
@@ -59,6 +60,7 @@ app.use("/api/v1/likes", likeRouter);
 app.use("/api/v1/dashboard", dashboardRouter);
 app.use("/api/v1/comment", commentRouter);
 app.use("/api/v1/contact", contactRouter);
+app.use("/api/v1/bookmarks", bookmarkRouter);
 
 // Global Error Handling Middleware
 app.use((err, req, res, next) => {
